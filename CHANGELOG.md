@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.7
+- Fix: in Firefox, Mobalytics guide and build pages arrive with empty embedded data (the guide is loaded afterwards), so nothing could be copied. When the page data has no guide, the extension now copies the guide **as shown on the page**: headings, text, lists, tables and outside links, with the same credit block and source line. For build guides only the build variant that is open is copied (switch variants and copy again for the others).
+
 ## 0.5.6
 - Fix: Firefox found the Mobalytics page data but no queries in the expected place ("page data: script, 0 queries"). The character, guide and build data are now looked up anywhere in the page data instead of at one fixed path, and a state with queries is preferred over one without. The not-found message also lists the data's top-level keys.
 

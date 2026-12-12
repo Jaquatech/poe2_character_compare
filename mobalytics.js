@@ -711,18 +711,90 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
       () => flash("The browser blocked the clipboard. The text is selected: press Ctrl+C, or use Download .md.", true));
   }
 
+  // Fallback when the page data has no guide (Firefox gets pages whose embedded data is
+  // empty; the guide is loaded later): turn the guide as shown on screen into Markdown.
+  // Only what is rendered is copied, so for build guides just the build variant on screen.
+  const SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, SVG: 1, svg: 1, IFRAME: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, NAV: 1, VIDEO: 1, CANVAS: 1 };
+  const BLOCK_TAGS = { DIV: 1, P: 1, SECTION: 1, ARTICLE: 1, HEADER: 1, FOOTER: 1, UL: 1, OL: 1, TABLE: 1, TBODY: 1, THEAD: 1, BLOCKQUOTE: 1, FIGURE: 1, BR: 1, HR: 1, DL: 1, DT: 1, DD: 1 };
+  function domMarkdown(root) {
+    const out = [];
+    let buf = "";
+    const flush = () => { const t = buf.replace(/\s+/g, " ").trim(); if (t && t !== "-") out.push(t); buf = ""; };
+    const walk = (n) => {
+      if (n.nodeType === 3) { buf += n.textContent; return; }
+      if (n.nodeType !== 1) return;
+      const el = n;
+      if (SKIP_TAGS[el.tagName] || el.id === "poe-md-panel" || el.hidden || el.getAttribute("aria-hidden") === "true") return;
+      const h = /^H([1-6])$/.exec(el.tagName);
+      if (h) {
+        flush();
+        const t = el.textContent.replace(/\s+/g, " ").trim();
+        if (t) out.push("", "#".repeat(Math.min(+h[1] + 1, 4)) + " " + t, "");
+        return;
+      }
+      if (el.tagName === "LI") { flush(); buf = "- "; el.childNodes.forEach(walk); flush(); return; }
+      if (el.tagName === "TR") {
+        flush();
+        const cells = Array.from(el.children).map((c) => c.textContent.replace(/\s+/g, " ").trim()).filter(Boolean);
+        if (cells.length) out.push("| " + cells.join(" | ") + " |");
+        return;
+      }
+      if (el.tagName === "A") {
+        const href = el.getAttribute("href") || "";
+        const t = el.textContent.replace(/\s+/g, " ").trim();
+        if (t && /^https?:\/\//.test(href) && !/mobalytics\.gg/.test(href)) { buf += " [" + t + "](" + href + ") "; return; }
+      }
+      const block = BLOCK_TAGS[el.tagName];
+      if (block) flush();
+      el.childNodes.forEach(walk);
+      if (block) flush();
+    };
+    walk(root);
+    flush();
+    // Drop immediate repeats (labels shown twice for layout).
+    const lines = out.filter((l, i) => !(l && l === out[i - 1]));
+    return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  function documentFromScreen(want) {
+    const main = document.querySelector("main");
+    if (!main) return null;
+    const h1 = main.querySelector("h1");
+    const title = h1 ? h1.textContent.replace(/\s+/g, " ").replace(/^PoE 2\s*/, "").trim() : want.slug;
+    const a = main.querySelector('a[href*="/poe-2/profile/"]');
+    const author = a ? a.textContent.replace(/\s+/g, " ").trim() : "unknown author";
+    const body = domMarkdown(main);
+    if (body.length < 200) return null;
+    const pageUrl = location.origin + location.pathname;
+    const isBuild = want.kind === "build";
+    const L = [
+      "# " + title, "",
+      "> Credit: this " + (isBuild ? "build guide" : "guide") + " is the work of **" + author + "**, published on Mobalytics. All rights stay with the author. Copied by hand for personal reference; read and support the original: " + pageUrl, "",
+      "- Source: " + pageUrl,
+      "- Author: " + author,
+      "- Copied: " + new Date().toISOString().slice(0, 10) + " with the PoE2 Character Compare extension, from the page as shown" + (isBuild ? " (only the build variant that was open)" : ""),
+      "", body, "",
+      "---", "Source: " + pageUrl + " — by " + author + " (Mobalytics). Personal reference copy; Mobalytics' terms allow personal, non-commercial use only."
+    ];
+    return L.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  }
+
   async function copyDocument(want) {
     const state = readState();
     const doc = PoeMoba.findDocument(state, want);
-    if (!doc) {
-      console.warn("[PoE2 Character Compare] no guide document for", want, state);
-      return flash("This page's guide data was not found (" + stateInfo(state) + "). Reload the page (F5) and click again; if it stays, send this message.", true);
-    }
     const pageUrl = location.origin + location.pathname;
-    const md = PoeMoba.documentMarkdown(doc, pageUrl, new Date().toISOString(), want.kind);
+    let md = null, fromScreen = false;
+    if (doc) md = PoeMoba.documentMarkdown(doc, pageUrl, new Date().toISOString(), want.kind);
+    else {
+      console.warn("[PoE2 Character Compare] no guide document in page data, copying the page as shown", want, stateInfo(state));
+      md = documentFromScreen(want);
+      fromScreen = true;
+    }
+    if (!md) return flash("This page's guide was not found (" + stateInfo(state) + "). Scroll the guide into view, then click again; if it stays, send this message.", true);
     showResult(md, want.slug);
     const ok = await copyText(md);
-    flash(ok ? "Markdown copied, with the author's credit and source link" : "Automatic copy was blocked: click Copy below, or Download .md.", !ok);
+    const how = fromScreen ? " (from the page as shown" + (want.kind === "build" ? ": only the open build variant" : "") + ")" : "";
+    flash(ok ? "Markdown copied, with the author's credit and source link" + how : "Automatic copy was blocked: click Copy below, or Download .md." + how, !ok || fromScreen);
   }
 
   async function copyCharacter(want) {
