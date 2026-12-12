@@ -37,11 +37,40 @@ var PoeMoba = (function () {
     return null;
   }
 
+  // Every dehydrated query ({ queryKey: [...], state: { data } }) anywhere in the state.
+  // The usual place is poe2State.apollo.graphqlV2.queries, but the layout differs between
+  // visits (Firefox users saw none there), so the whole state is searched.
+  function allQueries(state) {
+    const out = [];
+    const seen = new Set();
+    const walk = (o, depth) => {
+      if (!o || typeof o !== "object" || depth > 12 || seen.has(o)) return;
+      seen.add(o);
+      if (Array.isArray(o.queryKey) && o.state) { out.push(o); return; }
+      if (Array.isArray(o)) o.forEach((x) => walk(x, depth + 1));
+      else Object.keys(o).forEach((k) => walk(o[k], depth + 1));
+    };
+    walk(state, 0);
+    return out;
+  }
+
+  // Deep search for the first object that passes test (depth-limited).
+  function findDeep(o, test, depth, seen) {
+    seen = seen || new Set();
+    if (!o || typeof o !== "object" || (depth || 0) > 14 || seen.has(o)) return null;
+    seen.add(o);
+    if (test(o)) return o;
+    for (const k of Object.keys(o)) {
+      const r = findDeep(o[k], test, (depth || 0) + 1, seen);
+      if (r) return r;
+    }
+    return null;
+  }
+
   // Finds the character query for this account + name in the embedded state.
   // Returns { character, history } or null (for example after in-page navigation).
   function findCharacter(state, want) {
-    const queries = (((state || {}).poe2State || {}).apollo || {}).graphqlV2;
-    const list = (queries && queries.queries) || [];
+    const list = allQueries(state);
     for (const q of list) {
       const key = q && q.queryKey;
       if (!Array.isArray(key) || key[0] !== "poe-2-live-build-character") continue;
@@ -264,7 +293,7 @@ var PoeMoba = (function () {
   // The guide document for this page's slug. Looks in the query keyed by the slug first,
   // then in any query whose document has that slug.
   function findDocument(state, want) {
-    const list = ((((state || {}).poe2State || {}).apollo || {}).graphqlV2 || {}).queries || [];
+    const list = allQueries(state);
     const docOf = (q) => {
       const data = q && q.state && q.state.data;
       for (const d of Array.isArray(data) ? data : [data]) {
@@ -284,7 +313,8 @@ var PoeMoba = (function () {
       const doc = docOf(q);
       if (doc && String(doc.slugifiedName || "").toLowerCase() === String(want.slug).toLowerCase()) return doc;
     }
-    return null;
+    const slug = String(want.slug).toLowerCase();
+    return findDeep(state, (o) => Array.isArray(o.content) && String(o.slugifiedName || "").toLowerCase() === slug);
   }
 
   const SITE = "https://mobalytics.gg";
@@ -461,7 +491,7 @@ var PoeMoba = (function () {
   }
 
   return { pageCharacter, parseStateText, findCharacter, titleFromSlug, equipmentList, tradeValues, fillRolls, countFits, toItem, toCharacter,
-    pageDocument, findDocument, lexicalToMd, documentMarkdown };
+    pageDocument, findDocument, lexicalToMd, documentMarkdown, allQueries };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
@@ -478,26 +508,34 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
   // content scripts read access to it through wrappedJSObject). lastSource says which worked.
   let lastSource = "none";
   function readState() {
+    let first = null;
     for (const x of Array.from(document.scripts)) {
       const t = x.textContent || "";
       if (t.indexOf("__PRELOADED_STATE__=") < 0) continue;
       const st = PoeMoba.parseStateText(t);
-      if (st) { lastSource = "script"; return st; }
+      if (!st) continue;
+      if (PoeMoba.allQueries(st).length) { lastSource = "script"; return st; }
+      first = first || st;
     }
     try {
       const w = window.wrappedJSObject;
       const v = w && w.__PRELOADED_STATE__;
-      if (v) { lastSource = "window"; return JSON.parse(w.JSON.stringify(v)); }
+      if (v) {
+        const st = JSON.parse(w.JSON.stringify(v));
+        if (PoeMoba.allQueries(st).length || !first) { lastSource = "window"; return st; }
+      }
     } catch (e) {
       console.warn("[PoE2 Character Compare] reading window.__PRELOADED_STATE__ failed:", e);
     }
-    lastSource = "none";
-    return null;
+    lastSource = first ? "script" : "none";
+    return first;
   }
 
   function stateInfo(state) {
-    const q = ((((state || {}).poe2State || {}).apollo || {}).graphqlV2 || {}).queries || [];
-    return "page data: " + lastSource + ", " + q.length + " queries";
+    const q = PoeMoba.allQueries(state);
+    const keys = state && typeof state === "object" ? Object.keys(state).join(",") : "-";
+    const p2 = state && state.poe2State && typeof state.poe2State === "object" ? Object.keys(state.poe2State).join(",") : "-";
+    return "page data: " + lastSource + ", " + q.length + " queries; keys " + keys + "; poe2State " + p2;
   }
 
   function hover(el, on) {

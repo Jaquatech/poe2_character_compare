@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.6
+- Fix: Firefox found the Mobalytics page data but no queries in the expected place ("page data: script, 0 queries"). The character, guide and build data are now looked up anywhere in the page data instead of at one fixed path, and a state with queries is preferred over one without. The not-found message also lists the data's top-level keys.
+
 ## 0.5.5
 - Fix: on Mobalytics guide and build pages Firefox could report "guide data is not loaded" after a reload. The page data is now also read from the page's own `window.__PRELOADED_STATE__` when the inline script is not usable, the guide is also found by its slug in any loaded query, and the message says what the extension saw (data source and number of queries) so a remaining failure can be traced.
 
