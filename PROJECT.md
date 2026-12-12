@@ -1,11 +1,11 @@
-# poe.ninja Build Compare — project notes
+# PoE2 Character Compare — project notes
 
 Firefox extension (also works in Chrome/Edge) for comparing two Path of Exile 2 characters on poe.ninja, side by side, with Markdown export for LLM analysis.
 
 ## Status (2026-10-04)
 - Current version: **0.4.0**, signed by Mozilla as **unlisted** (self-distributed), installed in Firefox.
 - Add-on ID: `poe-ninja-compare@jaquatech.com`
-- AMO Developer Hub: My Add-ons → poe.ninja Build Compare
+- AMO Developer Hub: My Add-ons → PoE2 Character Compare (renamed from "poe.ninja Build Compare" in 0.5.3; the add-on ID stays the same)
 - Signed file: https://addons.mozilla.org/firefox/downloads/file/5085430/59192ed0985f46eea863-0.4.0.xpi
 
 ## How it is used

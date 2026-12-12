@@ -392,7 +392,7 @@ var PoeMoba = (function () {
     L.push("- Author: " + author + (links.length ? " (" + links.join(", ") + ")" : ""));
     if (tags.length) L.push("- Tags: " + tags.join(", "));
     if (day(doc.updatedAt)) L.push("- Last updated by the author: " + day(doc.updatedAt));
-    L.push("- Copied: " + day(copiedAt) + " with the poe.ninja Build Compare extension");
+    L.push("- Copied: " + day(copiedAt) + " with the PoE2 Character Compare extension");
     if (d.pobCode) L.push("- Path of Building code: " + String(d.pobCode).trim());
 
     const SKIP = /Comments|PromoBanner|TableOfContent|DiscoveryPreview|DocumentsFeed|LiveCharacters|Tracking|ImportCharacter|BuildPlannerExport|PoBImport|LootFilter|AtlasTree|VideoAd|UgWidgetHeader/;
@@ -638,7 +638,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
       return b;
     };
     const head = el("div", "poe-md-head");
-    head.append(el("span", "poe-md-title", "Build Compare " + VERSION), btn("toggle", "–", "poe-md-min", "Minimize"));
+    head.append(el("span", "poe-md-title", "Character Compare " + VERSION), btn("toggle", "–", "poe-md-min", "Minimize"));
     const body = el("div", "poe-md-body");
     body.append(
       el("div", "poe-md-char"),

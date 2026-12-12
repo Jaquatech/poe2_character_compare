@@ -1,6 +1,6 @@
-# Privacy policy: poe.ninja Build Compare (browser extension)
+# Privacy policy: PoE2 Character Compare (browser extension)
 
-Last updated: 2026-12-12 (version 0.5.2)
+Last updated: 2026-12-12 (version 0.5.3)
 
 The extension collects nothing and sends nothing. It has no analytics and makes no network requests of its own.
 
@@ -17,6 +17,6 @@ The extension collects nothing and sends nothing. It has no analytics and makes 
 Nothing, unless you do it yourself: copying to the clipboard, downloading a `.md` file, or pasting the Markdown into another site such as the PoE2 Character Builder.
 
 ## Contact
-Jan Romppanen, jaquatech@gmail.com, or open an issue at https://github.com/Jaquatech/poe_ninja_compare/issues.
+Jan Romppanen, jaquatech@gmail.com, or open an issue at https://github.com/Jaquatech/poe2_character_compare/issues.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games, poe.ninja or Mobalytics in any way.
