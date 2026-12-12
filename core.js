@@ -9,6 +9,10 @@ var PoeCore = (function () {
     return s
       .replace(/\[([^\]|]+)\|([^\]]+)\]/g, "$2")
       .replace(/\[([^\]]+)\]/g, "$1")
+      // poe.ninja sends some names HTML-escaped ("Investigator&#39;s Silver Charm").
+      .replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n))
+      .replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16)))
+      .replace(/&(quot|apos|lt|gt|amp);/g, (m, e) => ({ quot: '"', apos: "'", lt: "<", gt: ">", amp: "&" })[e])
       .replace(/\s+/g, " ")
       .trim();
   }
