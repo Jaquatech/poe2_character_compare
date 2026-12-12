@@ -23,12 +23,18 @@ var PoeMoba = (function () {
     return { account: decodeURIComponent(m[1]), name: decodeURIComponent(m[2]) };
   }
 
-  // The page's inline <script> text -> state object, or null.
+  // The page's inline <script> text -> state object, or null. The assignment may follow
+  // whitespace or other statements in the same script.
   function parseStateText(text) {
-    if (typeof text !== "string" || text.indexOf(STATE_PREFIX) !== 0) return null;
-    let t = text.slice(STATE_PREFIX.length).trim();
-    if (t.endsWith(";")) t = t.slice(0, -1);
-    try { return JSON.parse(t); } catch (e) { return null; }
+    if (typeof text !== "string") return null;
+    const i = text.indexOf(STATE_PREFIX);
+    if (i < 0 || text.slice(0, i).trim().length && !/[;\n]\s*$/.test(text.slice(0, i))) return null;
+    const t = text.slice(i + STATE_PREFIX.length).trim();
+    const tries = [t.endsWith(";") ? t.slice(0, -1) : t];
+    const end = t.indexOf(";window.");
+    if (end > 0) tries.push(t.slice(0, end));
+    for (const x of tries) { try { return JSON.parse(x); } catch (e) { /* next */ } }
+    return null;
   }
 
   // Finds the character query for this account + name in the embedded state.
@@ -255,17 +261,28 @@ var PoeMoba = (function () {
     return null;
   }
 
+  // The guide document for this page's slug. Looks in the query keyed by the slug first,
+  // then in any query whose document has that slug.
   function findDocument(state, want) {
     const list = ((((state || {}).poe2State || {}).apollo || {}).graphqlV2 || {}).queries || [];
-    for (const q of list) {
-      const key = q && q.queryKey;
-      if (!Array.isArray(key) || !key.some((k) => String(k) === want.slug)) continue;
-      const data = q.state && q.state.data;
+    const docOf = (q) => {
+      const data = q && q.state && q.state.data;
       for (const d of Array.isArray(data) ? data : [data]) {
         const docs = d && d.game && d.game.documents;
         const doc = docs && ((docs.userGeneratedDocumentBySlug || {}).data || (docs.staticDocumentBySlug || {}).data);
         if (doc && Array.isArray(doc.content)) return doc;
       }
+      return null;
+    };
+    for (const q of list) {
+      const key = q && q.queryKey;
+      if (!Array.isArray(key) || !key.some((k) => String(k) === want.slug)) continue;
+      const doc = docOf(q);
+      if (doc) return doc;
+    }
+    for (const q of list) {
+      const doc = docOf(q);
+      if (doc && String(doc.slugifiedName || "").toLowerCase() === String(want.slug).toLowerCase()) return doc;
     }
     return null;
   }
@@ -456,9 +473,31 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
   const VERSION = "v" + ((api && api.runtime && api.runtime.getManifest && api.runtime.getManifest().version) || "");
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // The page's embedded state. First from its inline script; if that is gone (the page may
+  // drop it after start-up), from the page's own window.__PRELOADED_STATE__ (Firefox gives
+  // content scripts read access to it through wrappedJSObject). lastSource says which worked.
+  let lastSource = "none";
   function readState() {
-    const s = Array.from(document.scripts).find((x) => (x.textContent || "").indexOf("window.__PRELOADED_STATE__=") === 0);
-    return s ? PoeMoba.parseStateText(s.textContent) : null;
+    for (const x of Array.from(document.scripts)) {
+      const t = x.textContent || "";
+      if (t.indexOf("__PRELOADED_STATE__=") < 0) continue;
+      const st = PoeMoba.parseStateText(t);
+      if (st) { lastSource = "script"; return st; }
+    }
+    try {
+      const w = window.wrappedJSObject;
+      const v = w && w.__PRELOADED_STATE__;
+      if (v) { lastSource = "window"; return JSON.parse(w.JSON.stringify(v)); }
+    } catch (e) {
+      console.warn("[PoE2 Character Compare] reading window.__PRELOADED_STATE__ failed:", e);
+    }
+    lastSource = "none";
+    return null;
+  }
+
+  function stateInfo(state) {
+    const q = ((((state || {}).poe2State || {}).apollo || {}).graphqlV2 || {}).queries || [];
+    return "page data: " + lastSource + ", " + q.length + " queries";
   }
 
   function hover(el, on) {
@@ -635,8 +674,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
   }
 
   async function copyDocument(want) {
-    const doc = PoeMoba.findDocument(readState(), want);
-    if (!doc) return flash("This page's guide data is not loaded. Reload the page (F5) and click again.", true);
+    const state = readState();
+    const doc = PoeMoba.findDocument(state, want);
+    if (!doc) {
+      console.warn("[PoE2 Character Compare] no guide document for", want, state);
+      return flash("This page's guide data was not found (" + stateInfo(state) + "). Reload the page (F5) and click again; if it stays, send this message.", true);
+    }
     const pageUrl = location.origin + location.pathname;
     const md = PoeMoba.documentMarkdown(doc, pageUrl, new Date().toISOString(), want.kind);
     showResult(md, want.slug);
@@ -645,8 +688,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
   }
 
   async function copyCharacter(want) {
-    const found = PoeMoba.findCharacter(readState(), want);
-    if (!found) return flash("This character's data is not on the page. Reload the page (F5) and click again.", true);
+    const state = readState();
+    const found = PoeMoba.findCharacter(state, want);
+    if (!found) return flash("This character's data was not found (" + stateInfo(state) + "). Reload the page (F5) and click again; if it stays, send this message.", true);
     flash("Reading item tooltips…", true);
     const tips = await readTooltips(found);
     const c = PoeMoba.toCharacter(found, want, tips, location.href);

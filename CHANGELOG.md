@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.5
+- Fix: on Mobalytics guide and build pages Firefox could report "guide data is not loaded" after a reload. The page data is now also read from the page's own `window.__PRELOADED_STATE__` when the inline script is not usable, the guide is also found by its slug in any loaded query, and the message says what the extension saw (data source and number of queries) so a remaining failure can be traced.
+
 ## 0.5.4
 - Fix: item names that poe.ninja sends HTML-escaped (`Investigator&#39;s Silver Charm`) are now decoded in the copied Markdown.
 - Fix: on Mobalytics, **Copy as Markdown** could seem to do nothing. Reading the item tooltips takes a few seconds, and Firefox may then refuse the clipboard write because the click no longer counts as a user action. The panel now always says what it is doing ("Working…", then the result or the error), and shows the Markdown in a box with **Copy** (copies inside your click, so the browser allows it) and **Download .md** buttons. Errors are also logged to the page console.
