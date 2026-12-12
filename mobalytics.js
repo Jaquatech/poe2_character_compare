@@ -548,25 +548,37 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
     return tips;
   }
 
+  // Clipboard write. Firefox may refuse it after the long tooltip read (the click no longer
+  // counts as a user action), so the caller also shows the result box with its own Copy button.
   async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
     } catch (e) {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      return ok;
+      console.warn("[PoE2 Character Compare] clipboard.writeText failed:", e);
+      return copyBySelection(text);
     }
+  }
+
+  function copyBySelection(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
   }
 
   // ---------- panel ----------
   let panel = null;
   let msgTimer = null;
   let busy = false;
+  let lastMd = "";
+  let lastName = "";
 
   function flash(text, keep) {
     if (!panel) return;
@@ -587,33 +599,79 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
     panel.querySelector('button[data-act="copy"]').disabled = !(want || doc) || busy;
   }
 
+  // Shows the Markdown in the panel with Copy and Download buttons, so it can always be taken
+  // by hand even when the browser refused the automatic clipboard write.
+  function showResult(md, name) {
+    lastMd = md;
+    lastName = name;
+    const box = panel.querySelector(".poe-md-result");
+    box.querySelector("textarea").value = md;
+    box.style.display = "flex";
+  }
+
+  function downloadMd() {
+    if (!lastMd) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lastMd], { type: "text/markdown" }));
+    a.download = (lastName || "mobalytics").replace(/[^\w.-]+/g, "_") + ".md";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
+  // Runs inside the click, so the browser treats it as the user's own copy.
+  function copyAgain() {
+    if (!lastMd) return;
+    const ta = panel.querySelector(".poe-md-result textarea");
+    ta.focus();
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    if (ok) return flash("Markdown copied");
+    navigator.clipboard.writeText(lastMd).then(
+      () => flash("Markdown copied"),
+      () => flash("The browser blocked the clipboard. The text is selected: press Ctrl+C, or use Download .md.", true));
+  }
+
   async function copyDocument(want) {
     const doc = PoeMoba.findDocument(readState(), want);
-    if (!doc) return flash("This page's guide data is not loaded. Reload the page (F5) and click again.");
+    if (!doc) return flash("This page's guide data is not loaded. Reload the page (F5) and click again.", true);
     const pageUrl = location.origin + location.pathname;
-    const ok = await copyText(PoeMoba.documentMarkdown(doc, pageUrl, new Date().toISOString(), want.kind));
-    flash(ok ? "Markdown copied, with the author's credit and source link" : "Copy failed");
+    const md = PoeMoba.documentMarkdown(doc, pageUrl, new Date().toISOString(), want.kind);
+    showResult(md, want.slug);
+    const ok = await copyText(md);
+    flash(ok ? "Markdown copied, with the author's credit and source link" : "Automatic copy was blocked: click Copy below, or Download .md.", !ok);
+  }
+
+  async function copyCharacter(want) {
+    const found = PoeMoba.findCharacter(readState(), want);
+    if (!found) return flash("This character's data is not on the page. Reload the page (F5) and click again.", true);
+    flash("Reading item tooltips…", true);
+    const tips = await readTooltips(found);
+    const c = PoeMoba.toCharacter(found, want, tips, location.href);
+    const md = PoeCore.characterMarkdown(c);
+    showResult(md, want.name);
+    const ok = await copyText(md);
+    const missing = PoeMoba.equipmentList(found.character.build.equipment).filter((e) => !tips[e.key]).length;
+    const note = missing ? " (" + missing + " items without mod text: show weapon set 2 and copy again)" : "";
+    flash(ok ? "Markdown copied" + note : "Automatic copy was blocked: click Copy below, or Download .md." + note, !ok || !!missing);
   }
 
   async function copy() {
     if (busy) return;
     const docWant = PoeMoba.pageDocument(location.pathname);
-    if (docWant) return copyDocument(docWant);
-    const want = PoeMoba.pageCharacter(location.pathname);
-    if (!want) return;
-    const found = PoeMoba.findCharacter(readState(), want);
-    if (!found) return flash("This character's data is not on the page. Reload the page (F5) and click again.");
+    const want = docWant ? null : PoeMoba.pageCharacter(location.pathname);
+    if (!docWant && !want) return flash("Open a character, build guide or guide page first.", true);
     busy = true;
     refresh();
-    flash("Reading item tooltips…", true);
+    flash("Working…", true);
     try {
-      const tips = await readTooltips(found);
-      const c = PoeMoba.toCharacter(found, want, tips, location.href);
-      const ok = await copyText(PoeCore.characterMarkdown(c));
-      const missing = PoeMoba.equipmentList(found.character.build.equipment).filter((e) => !tips[e.key]).length;
-      flash(ok ? "Markdown copied" + (missing ? " (" + missing + " items without mod text: show weapon set 2 and copy again)" : "") : "Copy failed");
+      if (docWant) await copyDocument(docWant);
+      else await copyCharacter(want);
     } catch (err) {
-      flash("Copy failed: " + String(err));
+      console.error("[PoE2 Character Compare] Mobalytics copy failed:", err);
+      flash("Copy failed: " + String((err && err.message) || err), true);
     } finally {
       busy = false;
       refresh();
@@ -644,6 +702,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
       el("div", "poe-md-char"),
       btn("copy", "Copy as Markdown", "", "Reads this page only, when you click, and copies the character for the builder's import"),
       el("div", "poe-md-msg"),
+      (() => {
+        const box = el("div", "poe-md-result");
+        const ta = el("textarea");
+        ta.readOnly = true;
+        ta.rows = 6;
+        const row = el("div", "poe-md-row");
+        row.append(btn("again", "Copy", "poe-md-secondary", "Copy the Markdown shown above"), btn("download", "Download .md", "poe-md-secondary"));
+        box.append(ta, row);
+        return box;
+      })(),
       el("div", "poe-md-status", "Manual personal use only. Reads this page when you click; sends nothing.")
     );
     panel.append(head, body);
@@ -653,6 +721,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
       const a = b.getAttribute("data-act");
       if (a === "toggle") { panel.classList.toggle("poe-md-collapsed"); return; }
       if (a === "copy") copy();
+      if (a === "again") copyAgain();
+      if (a === "download") downloadMd();
     });
     document.body.appendChild(panel);
     refresh();

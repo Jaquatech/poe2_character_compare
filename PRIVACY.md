@@ -1,6 +1,6 @@
 # Privacy policy: PoE2 Character Compare (browser extension)
 
-Last updated: 2026-12-12 (version 0.5.3)
+Last updated: 2026-12-12 (version 0.5.4)
 
 The extension collects nothing and sends nothing. It has no analytics and makes no network requests of its own.
 
