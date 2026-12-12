@@ -116,3 +116,76 @@ test("markdown matches the poe.ninja export format", () => {
   fs.mkdirSync(path.join(__dirname, "out"), { recursive: true });
   fs.writeFileSync(path.join(__dirname, "out", "mobalytics.md"), md);
 });
+
+// ---------- build guides and guides ----------
+const lex = (...blocks) => ({ value: { root: { type: "root", children: blocks } } });
+const p = (...kids) => ({ type: "paragraph", children: kids });
+const tx = (text, format) => ({ type: "text", text, format: format || 0 });
+const docState = (slug, doc) => ({ poe2State: { apollo: { graphqlV2: { queries: [
+  { queryKey: ["ngf-ug-featured-document-page", "builds", slug, []], state: { data: [{ game: { documents: { userGeneratedDocumentBySlug: { data: doc } } } }] } }
+] } } } });
+const buildDoc = {
+  type: "builds", updatedAt: "2026-12-11T10:00:00Z",
+  author: { name: "Tester", links: [{ url: "https://www.twitch.tv/tester" }] },
+  tags: { data: [{ name: "Duelist" }, { name: "Starter" }] },
+  data: {
+    name: "Test Cyclone Build",
+    buildVariants: { values: [{ id: "1",
+      equipment: { mainHand: { commonItem: { name: "Keen Greatsword" } }, helmet: { commonItem: { name: "Blood Price", isUnique: true } } },
+      skillGems: { gems: [{ activeSkill: { name: "Cyclone", gemSlug: "cyclone" }, subSkills: [{ gemSlug: "rage-iii", gemType: "SUPPORT" }, { gemSlug: "close-combat-i", gemType: "SUPPORT" }] }],
+        priorityGems: [{ gemSlug: "rage-iii", name: "Rage III" }] },
+      passiveTree: { mainTree: { selectedSlugs: ["node-1", "node-2"], priorityList: [{ name: "Guts and Glory" }] }, ascendancyTree: { selectedSlugs: ["node-3"], priorityList: [{ name: "Defensive Styles" }] } }
+    }] }
+  },
+  content: [
+    { id: "root", __typename: "NgfDocumentCmSectionAuto1V1", data: { childrenIds: ["ov", "vars", "cm"] } },
+    { id: "ov", __typename: "NgfDocumentCmWidgetRichTextSimplifiedV2", data: { title: "Build Overview", simplifiedContent: lex(
+      p(tx("Use "), { type: "static-data-widget", label: "Cyclone" }, tx(" early.")),
+      { type: "list", listType: "bullet", children: [{ type: "listitem", children: [tx("Fast clear", 1)] }] },
+      p({ type: "link", url: "/poe-2/database/rings/the-taming", children: [tx("The Taming")] })) } },
+    { id: "vars", __typename: "NgfDocumentCmWidgetContentVariantsV1", data: { title: "Build Variants", childrenVariants: [
+      { id: "1", title: "Lvl 1-23", description: lex(p(tx("Leveling start."))), childrenIds: ["sg", "eq", "pt"] }] } },
+    { id: "sg", __typename: "Poe2DocumentUgWidgetSkillGemsV1", data: { title: "Skill Gems", descriptionPoeSkillGems: lex(p(tx("Swap at 23."))) } },
+    { id: "eq", __typename: "Poe2DocumentUgWidgetEquipmentV1", data: { title: "Equipment" } },
+    { id: "pt", __typename: "Poe2DocumentUgWidgetPassiveTreeV1", data: { title: "Passive Tree" } },
+    { id: "cm", __typename: "NgfDocumentCmWidgetCommentsV1", data: { payload: "x" } }
+  ]
+};
+
+test("guide pages are recognised", () => {
+  assert.deepStrictEqual(PoeMoba.pageDocument("/poe-2/builds/test-cyclone"), { kind: "build", slug: "test-cyclone" });
+  assert.deepStrictEqual(PoeMoba.pageDocument("/poe-2/guides/beginner-guide/"), { kind: "guide", slug: "beginner-guide" });
+  assert.deepStrictEqual(PoeMoba.pageDocument("/poe-2/profile/someone/builds/x"), { kind: "build", slug: "x" });
+  assert.strictEqual(PoeMoba.pageDocument("/poe-2/builds"), null);
+  assert.ok(PoeMoba.findDocument(docState("test-cyclone", buildDoc), { slug: "test-cyclone" }));
+  assert.strictEqual(PoeMoba.findDocument(docState("test-cyclone", buildDoc), { slug: "other" }), null);
+});
+
+test("build guide markdown: credit first, variants as stages", () => {
+  const url = "https://mobalytics.gg/poe-2/builds/test-cyclone";
+  const md = PoeMoba.documentMarkdown(buildDoc, url, "2026-12-12T12:00:00Z", "build");
+  const lines = md.split("\n");
+  assert.strictEqual(lines[0], "# Test Cyclone Build");
+  assert.match(lines[2], /^> Credit: this build guide is the work of \*\*Tester\*\*, published on Mobalytics\./);
+  assert.ok(md.includes("- Source: " + url));
+  assert.ok(md.includes("- Author: Tester (https://www.twitch.tv/tester)"));
+  assert.ok(md.includes("- Last updated by the author: 2026-12-11"));
+  assert.ok(md.includes("- Copied: 2026-12-12"));
+  assert.ok(md.includes("## Build Overview\n\nUse Cyclone early."));
+  assert.ok(md.includes("- **Fast clear**"));
+  assert.ok(md.includes("[The Taming](https://mobalytics.gg/poe-2/database/rings/the-taming)"));
+  assert.ok(md.includes("## Lvl 1-23\n\nLeveling start."));
+  assert.ok(md.includes("- Cyclone — Rage III, Close Combat I"));
+  assert.ok(md.includes("Swap at 23."));
+  assert.ok(md.includes("- Weapon: Keen Greatsword"));
+  assert.ok(md.includes("- Helmet: Blood Price (unique)"));
+  assert.ok(md.includes("- Key passives, in the author's order: Guts and Glory"));
+  assert.ok(md.includes("- Ascendancy: Defensive Styles"));
+  assert.ok(!md.includes("payload"));
+  assert.match(lines[lines.length - 2], /^Source: https:\/\/mobalytics\.gg\/poe-2\/builds\/test-cyclone — by Tester/);
+});
+
+test("guide markdown says guide", () => {
+  const md = PoeMoba.documentMarkdown(Object.assign({}, buildDoc, { type: "guides" }), "https://mobalytics.gg/poe-2/guides/g", "2026-12-12T12:00:00Z", "guide");
+  assert.match(md, /> Credit: this guide is the work of \*\*Tester\*\*/);
+});

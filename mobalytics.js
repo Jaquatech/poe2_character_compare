@@ -1,5 +1,7 @@
 // Content script for Mobalytics PoE2 character pages
-// (https://mobalytics.gg/poe-2/profile/<account>/characters/<name>).
+// (https://mobalytics.gg/poe-2/profile/<account>/characters/<name>). Loaded on every
+// mobalytics.gg/poe-2 page because the site moves between pages without reloading;
+// the button is enabled only on a character page.
 //
 // Stopgap until GGG OAuth character import works. Strictly click-only and local:
 // - Nothing runs until you click "Copy as Markdown" on a page you opened yourself.
@@ -240,7 +242,209 @@ var PoeMoba = (function () {
     };
   }
 
-  return { pageCharacter, parseStateText, findCharacter, titleFromSlug, equipmentList, tradeValues, fillRolls, countFits, toItem, toCharacter };
+
+  // ---------- build guides and text guides (0.5.2) ----------
+  // Pages: /poe-2/builds/<slug>, /poe-2/guides/<slug>, /poe-2/profile/<author>/builds/<slug>.
+  // The page embeds the whole guide as a "document": a tree of widgets, rich text in Lexical JSON.
+  function pageDocument(pathname) {
+    const p = String(pathname || "").replace(/\/+$/, "");
+    let m = /^\/poe-2\/(builds|guides)\/([^/?#]+)$/.exec(p);
+    if (m) return { kind: m[1] === "builds" ? "build" : "guide", slug: decodeURIComponent(m[2]) };
+    m = /^\/poe-2\/profile\/[^/]+\/(builds|guides)\/([^/?#]+)$/.exec(p);
+    if (m) return { kind: m[1] === "builds" ? "build" : "guide", slug: decodeURIComponent(m[2]) };
+    return null;
+  }
+
+  function findDocument(state, want) {
+    const list = ((((state || {}).poe2State || {}).apollo || {}).graphqlV2 || {}).queries || [];
+    for (const q of list) {
+      const key = q && q.queryKey;
+      if (!Array.isArray(key) || !key.some((k) => String(k) === want.slug)) continue;
+      const data = q.state && q.state.data;
+      for (const d of Array.isArray(data) ? data : [data]) {
+        const docs = d && d.game && d.game.documents;
+        const doc = docs && ((docs.userGeneratedDocumentBySlug || {}).data || (docs.staticDocumentBySlug || {}).data);
+        if (doc && Array.isArray(doc.content)) return doc;
+      }
+    }
+    return null;
+  }
+
+  const SITE = "https://mobalytics.gg";
+  const absUrl = (u) => (/^https?:\/\//.test(u || "") ? u : u && u.charAt(0) === "/" ? SITE + u : u || "");
+
+  // Lexical rich text -> Markdown. Headings inside a section become ###, game items/gems become their names.
+  function lexicalToMd(value) {
+    const root = value && (value.root || (value.value && value.value.root));
+    if (!root) return "";
+    const inline = (nodes) => (nodes || []).map((n) => {
+      if (!n) return "";
+      if (n.type === "text") {
+        let t = String(n.text || "");
+        if (!t.trim()) return t;
+        if (n.format & 1) t = "**" + t.trim() + "**" + (/\s$/.test(t) ? " " : "");
+        else if (n.format & 2) t = "*" + t.trim() + "*" + (/\s$/.test(t) ? " " : "");
+        return t;
+      }
+      if (n.type === "linebreak") return "\n";
+      if (n.type === "link" || n.type === "autolink") {
+        const label = inline(n.children).trim();
+        const url = absUrl(n.url);
+        return url ? "[" + (label || url) + "](" + url + ")" : label;
+      }
+      if (n.type === "static-data-widget") return n.label || n.id || "";
+      if (n.type === "image") return n.src ? "![" + (n.alt || "image") + "](" + absUrl(n.src) + ")" : "";
+      return inline(n.children);
+    }).join("");
+    const out = [];
+    const block = (n, depth) => {
+      if (!n) return;
+      if (n.type === "heading") { const t = inline(n.children).trim(); if (t) out.push("", "### " + t.replace(/\*\*/g, ""), ""); return; }
+      if (n.type === "list") {
+        (n.children || []).forEach((li, i) => {
+          const sub = (li.children || []).filter((c) => c && c.type === "list");
+          const text = inline((li.children || []).filter((c) => !(c && c.type === "list"))).trim();
+          if (text) out.push("  ".repeat(depth) + (n.listType === "number" ? (i + 1) + ". " : "- ") + text.replace(/\n+/g, " "));
+          sub.forEach((s) => block(s, depth + 1));
+        });
+        return;
+      }
+      if (n.type === "quote") { const t = inline(n.children).trim(); if (t) out.push("", "> " + t.replace(/\n/g, "\n> "), ""); return; }
+      if (n.type === "paragraph") { const t = inline(n.children).trim(); if (t) out.push("", t, ""); return; }
+      if (n.children) n.children.forEach((c) => block(c, depth)); else { const t = inline([n]).trim(); if (t) out.push("", t, ""); }
+    };
+    (root.children || []).forEach((c) => block(c, 0));
+    return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  // Every rich-text field of a widget (content, description...), in field order.
+  function widgetText(data) {
+    return Object.keys(data || {}).map((k) => {
+      const v = data[k];
+      return v && typeof v === "object" && (v.root || (v.value && v.value.root)) ? lexicalToMd(v) : "";
+    }).filter(Boolean).join("\n\n");
+  }
+
+  const EQUIP_ORDER = [["mainHand", "Weapon"], ["offHand", "Offhand"], ["helmet", "Helmet"], ["body", "Body armour"], ["gloves", "Gloves"], ["boots", "Boots"],
+    ["belt", "Belt"], ["amulet", "Amulet"], ["leftRing", "Ring"], ["rightRing", "Ring 2"], ["extraRing", "Ring 3"],
+    ["flask1", "Flask"], ["flask2", "Flask 2"], ["charm1", "Charm"], ["charm2", "Charm 2"], ["charm3", "Charm 3"]];
+
+  function variantGear(eq) {
+    const lines = [];
+    const add = (label, e) => {
+      const ci = e && e.commonItem;
+      if (!ci || !ci.name) return;
+      const runes = (e.runes || []).map((r) => r && r.slug).filter(Boolean).map(titleFromSlug);
+      lines.push("- " + label + ": " + ci.name + (ci.isUnique ? " (unique)" : "") + (runes.length ? " — runes: " + runes.join(", ") : ""));
+    };
+    EQUIP_ORDER.forEach(([k, label]) => {
+      const e = eq && eq[k];
+      if (!e) return;
+      if (e.commonItem) add(label, e);
+      ["set1", "set2", "set3"].forEach((s, i) => { if (e[s]) add(label + (i ? " (set " + (i + 1) + ")" : ""), e[s]); });
+    });
+    return lines;
+  }
+
+  function variantSkills(sg) {
+    const names = {};
+    ((sg && sg.priorityGems) || []).forEach((g) => { if (g && g.gemSlug && g.name) names[g.gemSlug] = g.name; });
+    return ((sg && sg.gems) || []).map((g) => {
+      const a = g.activeSkill || {};
+      const sup = (g.subSkills || []).filter((s) => s && s.gemType === "SUPPORT").map((s) => names[s.gemSlug] || titleFromSlug(s.gemSlug));
+      const name = a.name || names[a.gemSlug] || titleFromSlug(a.gemSlug);
+      return name ? "- " + name + (sup.length ? " — " + sup.join(", ") : "") : null;
+    }).filter(Boolean);
+  }
+
+  function variantPassives(pt) {
+    const lines = [];
+    const names = (t) => ((t && t.priorityList) || []).map((p) => p && p.name).filter(Boolean);
+    const count = (t) => ((t && t.selectedSlugs) || []).length;
+    const main = names(pt && pt.mainTree), asc = names(pt && pt.ascendancyTree);
+    if (count(pt && pt.mainTree)) lines.push("- Passive points shown: " + count(pt.mainTree) + (count(pt.ascendancyTree) ? ", ascendancy: " + count(pt.ascendancyTree) : ""));
+    if (main.length) lines.push("- Key passives, in the author's order: " + main.join(", "));
+    if (asc.length) lines.push("- Ascendancy: " + asc.join(", "));
+    return lines;
+  }
+
+  // Document -> Markdown. Starts with a credit block (author, title, link, dates); build variants
+  // (leveling stages) become "## <variant>" sections with skills, gear and passives as list lines.
+  function documentMarkdown(doc, pageUrl, copiedAt, kind) {
+    const d = doc.data || {};
+    const title = d.name || doc.slugifiedName || "Mobalytics guide";
+    const author = (doc.author && (doc.author.name || (doc.author.user && doc.author.user.displayName))) || "unknown author";
+    const links = ((doc.author && doc.author.links) || []).map((l) => l && l.url).filter(Boolean);
+    const tags = ((doc.tags && doc.tags.data) || []).map((t) => t && t.name).filter(Boolean);
+    const day = (s) => (s ? String(s).slice(0, 10) : null);
+    const byId = {};
+    doc.content.forEach((c) => { if (c && c.id) byId[c.id] = c; });
+    const variants = {};
+    ((d.buildVariants && d.buildVariants.values) || []).forEach((v) => { if (v && v.id) variants[v.id] = v; });
+    const isBuild = kind ? kind === "build" : doc.type === "builds";
+
+    const L = [];
+    L.push("# " + title);
+    L.push("");
+    L.push("> Credit: this " + (isBuild ? "build guide" : "guide") + " is the work of **" + author + "**, published on Mobalytics. All rights stay with the author. Copied by hand for personal reference; read and support the original: " + pageUrl);
+    L.push("");
+    L.push("- Source: " + pageUrl);
+    L.push("- Author: " + author + (links.length ? " (" + links.join(", ") + ")" : ""));
+    if (tags.length) L.push("- Tags: " + tags.join(", "));
+    if (day(doc.updatedAt)) L.push("- Last updated by the author: " + day(doc.updatedAt));
+    L.push("- Copied: " + day(copiedAt) + " with the poe.ninja Build Compare extension");
+    if (d.pobCode) L.push("- Path of Building code: " + String(d.pobCode).trim());
+
+    const SKIP = /Comments|PromoBanner|TableOfContent|DiscoveryPreview|DocumentsFeed|LiveCharacters|Tracking|ImportCharacter|BuildPlannerExport|PoBImport|LootFilter|AtlasTree|VideoAd|UgWidgetHeader/;
+    const seen = {};
+    let inVariant = false;
+    const walk = (id) => {
+      const c = byId[id];
+      if (!c || seen[id]) return;
+      seen[id] = true;
+      const t = c.__typename || "";
+      const data = c.data || {};
+      if (/Video/.test(t) && data.videoUrl) { L.push("", "Video: " + absUrl(data.videoUrl)); return; }
+      if (/ContentVariants/.test(t)) {
+        (data.childrenVariants || []).forEach((v) => {
+          L.push("", "## " + (v.title || "Variant"), "");
+          const desc = v.description ? lexicalToMd(v.description) : "";
+          if (desc) L.push(desc, "");
+          inVariant = variants[v.id] || null;
+          (v.childrenIds || []).forEach(walk);
+          inVariant = false;
+        });
+        return;
+      }
+      if (/StrengthsAndWeaknesses/.test(t)) {
+        L.push("", "## " + (data.title || "Strengths and weaknesses"), "");
+        const s = data.strengths ? lexicalToMd(data.strengths) : "", w = data.weaknesses ? lexicalToMd(data.weaknesses) : "";
+        if (s) L.push("**Strengths**", "", s, "");
+        if (w) L.push("**Weaknesses**", "", w, "");
+        return;
+      }
+      if (!SKIP.test(t)) {
+        const v = inVariant;
+        if (v && /SkillGems/.test(t)) { const x = variantSkills(v.skillGems); if (x.length) L.push("**Skill gems**", "", ...x, ""); }
+        if (v && /Equipment/.test(t)) { const x = variantGear(v.equipment); if (x.length) L.push("**Gear**", "", ...x, ""); }
+        if (v && /PassiveTree/.test(t)) { const x = variantPassives(v.passiveTree); if (x.length) L.push("**Passive tree**", "", ...x, ""); }
+        if (v && /QuestRewards/.test(t)) return;
+        const text = widgetText(data);
+        if (text) {
+          if (!v && data.title) L.push("", "## " + data.title, "");
+          else if (v && data.title && !/SkillGems|Equipment|PassiveTree/.test(t)) L.push("**" + data.title + "**", "");
+          L.push(text, "");
+        }
+      }
+      (data.childrenIds || []).forEach(walk);
+    };
+    walk("root");
+    L.push("", "---", "Source: " + pageUrl + " — by " + author + " (Mobalytics). Personal reference copy; Mobalytics' terms allow personal, non-commercial use only.");
+    return L.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  }
+
+  return { pageCharacter, parseStateText, findCharacter, titleFromSlug, equipmentList, tradeValues, fillRolls, countFits, toItem, toCharacter,
+    pageDocument, findDocument, lexicalToMd, documentMarkdown };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
@@ -376,14 +580,27 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
   function refresh() {
     if (!panel) return;
     const want = PoeMoba.pageCharacter(location.pathname);
-    panel.style.display = want ? "" : "none";
-    panel.querySelector(".poe-md-char").textContent = want ? want.name : "";
-    panel.querySelector('button[data-act="copy"]').disabled = !want || busy;
+    const doc = want ? null : PoeMoba.pageDocument(location.pathname);
+    panel.querySelector(".poe-md-char").textContent = want ? want.name
+      : doc ? (doc.kind === "build" ? "Build guide" : "Guide") + " (credit and source link included)"
+      : "Open a character, build guide or guide page to copy it.";
+    panel.querySelector('button[data-act="copy"]').disabled = !(want || doc) || busy;
+  }
+
+  async function copyDocument(want) {
+    const doc = PoeMoba.findDocument(readState(), want);
+    if (!doc) return flash("This page's guide data is not loaded. Reload the page (F5) and click again.");
+    const pageUrl = location.origin + location.pathname;
+    const ok = await copyText(PoeMoba.documentMarkdown(doc, pageUrl, new Date().toISOString(), want.kind));
+    flash(ok ? "Markdown copied, with the author's credit and source link" : "Copy failed");
   }
 
   async function copy() {
+    if (busy) return;
+    const docWant = PoeMoba.pageDocument(location.pathname);
+    if (docWant) return copyDocument(docWant);
     const want = PoeMoba.pageCharacter(location.pathname);
-    if (!want || busy) return;
+    if (!want) return;
     const found = PoeMoba.findCharacter(readState(), want);
     if (!found) return flash("This character's data is not on the page. Reload the page (F5) and click again.");
     busy = true;

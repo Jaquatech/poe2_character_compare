@@ -14,7 +14,7 @@ Design notes, data format and comparison rules are in [PROJECT.md](PROJECT.md).
 
 `hook.js` runs in the page (`world: "MAIN"`) and copies the responses that poe.ninja's own page already requested from its `/api/` routes. `bridge.js` (isolated content script) parses them and keeps the latest character model. The extension never sends requests to poe.ninja or anywhere else. Keep it that way: poe.ninja's builds and profile API is internal and not offered for third-party use.
 
-## Mobalytics character pages (temporary, manual use only)
+## Mobalytics characters and guides (temporary, manual use only)
 
 Until the builder can read characters through GGG OAuth, the extension also adds a small **Copy as Markdown** panel on your own Mobalytics character page (`https://mobalytics.gg/poe-2/profile/<account>/characters/<name>`). It copies the character in the same Markdown format as the poe.ninja export, so the builder's character import (paste or `.md` upload) reads it unchanged.
 
@@ -26,9 +26,18 @@ How it works (`mobalytics.js`):
 - Not available from Mobalytics: defensive stats, DPS, gem levels and the passive tree version. Those rows stay "-". Passive names come from the bundled tree data, so nodes new in 1.0 show as unknown ids.
 - After moving to another character inside Mobalytics, reload the page (F5) before copying: the embedded data is only for the character the page first loaded.
 
-**Terms risk.** Mobalytics' Terms of Service forbid spiders, robots, crawlers and data mining, and allow only personal, non-commercial use. This feature is meant for copying your own character by hand, one click at a time. Do not automate it, do not use it to collect other players' data in bulk, and do not use it for anything commercial. It is a stopgap: remove it once GGG OAuth import works (delete `mobalytics.js` and its `content_scripts` entry in `manifest.json`, and the panel goes away).
+### Build guides and guides (0.5.2)
 
-Permission: the extension's content script now also matches `https://mobalytics.gg/poe-2/profile/*`. Firefox lists it as access to mobalytics.gg; it has no other host access.
+On a Mobalytics build guide (`/poe-2/builds/<slug>`) or guide (`/poe-2/guides/<slug>`) page the same button copies the whole guide as Markdown, from the guide data the page embedded when it loaded:
+
+- It starts with a **credit block**: "this guide is the work of <author>", the author's links, the source URL, tags, the author's last update and the date copied. The last line repeats the source. Keep that block when you paste, so the author and the link stay visible.
+- Build variants (for example "Lvl 1-23", "Endgame") become `## ` sections with **Skill gems** (each skill with its supports), **Gear** and **Passive tree** (key passives in the author's order) as list lines, then the author's notes for that stage. That fits the builder's creator build form, where `## ` headings become stages and list lines become steps. Put the source URL and author in the form's own fields too.
+- Text guides keep the author's sections as `## ` headings and sub-headings as `### `, which fits the admin guide paste.
+- Not copied: comments, loot filter text, atlas tree, quest reward lists, embedded promos.
+
+**Terms risk.** Mobalytics' Terms of Service forbid spiders, robots, crawlers and data mining, and allow only personal, non-commercial use. This feature is meant for copying your own character, or a guide you are reading, by hand, one click at a time, for your personal reference with the author credited and linked. Do not automate it, do not use it to collect other players' data in bulk, and do not use it for anything commercial. It is a stopgap: remove it once GGG OAuth import works (delete `mobalytics.js` and its `content_scripts` entry in `manifest.json`, and the panel goes away).
+
+Permission: the extension's content script now also matches `https://mobalytics.gg/poe-2/*` (the site changes pages without reloading, so it loads on any PoE2 page; the button only works on a character page). Firefox lists it as access to mobalytics.gg; it has no other host access.
 
 ## Layout
 
@@ -37,7 +46,7 @@ Permission: the extension's content script now also matches `https://mobalytics.
 | `manifest.json` | MV3 manifest |
 | `hook.js`, `bridge.js`, `core.js`, `panel.css` | Content scripts on `https://poe.ninja/poe2/*` |
 | `compare.html/.js/.css`, `treeview.js` | Compare page (extension page) |
-| `mobalytics.js` | Content script on `https://mobalytics.gg/poe-2/profile/*`: Copy as Markdown for one character |
+| `mobalytics.js` | Content script on `https://mobalytics.gg/poe-2/*`: Copy as Markdown for one character |
 | `test/` | `node --test test/mobalytics.test.js` checks the Mobalytics conversion with a made-up fixture; not shipped |
 | `tree-0_5.js`, `tree-0_5-layout.js` | Passive tree data generated from Path of Building `tree.json` |
 | `tools/gen_tree.py` | Regenerates the tree files; not shipped in the package |

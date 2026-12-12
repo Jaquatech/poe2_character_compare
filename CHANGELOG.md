@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2 (2026-12-12)
+- New: **Copy as Markdown** on Mobalytics build guide pages (`/poe-2/builds/<slug>`, also creator builds under a profile) and text guide pages (`/poe-2/guides/<slug>`). The Markdown starts with a credit block: author, their links, page title, source URL, the author's last update and the date copied, and ends with the source line again. Build variants (leveling stages such as "Lvl 1-23") become `## ` sections with skill gems and supports, gear and key passives as list lines, followed by the author's notes. Text guides keep the author's sections as `## ` headings.
+- Same rules as before: only when you click, only the open page, nothing sent or stored. Manual personal reference use only.
+
+## 0.5.1 (2026-12-12)
+- Fix: the Mobalytics panel did not appear when you reached a character page by clicking inside the site. The content script now loads on any `mobalytics.gg/poe-2/*` page; the panel shows there and the button is enabled on character pages only. Still click-only, nothing runs before you click.
+
 ## 0.5.0 (2026-12-12)
 - New: **Copy as Markdown** panel on your Mobalytics PoE2 character page (`mobalytics.gg/poe-2/profile/<account>/characters/<name>`). Same Markdown format as the poe.ninja export, so the builder's character import reads it. Click-only and local: reads the open page (embedded character data and item tooltips) when you click, sends nothing. Temporary until GGG OAuth import works; manual personal use only (Mobalytics' terms forbid automated extraction).
 - New host access: `https://mobalytics.gg/poe-2/profile/*` (content script only).

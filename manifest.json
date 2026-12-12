@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "poe.ninja Build Compare",
-  "version": "0.5.0",
-  "description": "Compare PoE2 characters from poe.ninja and copy one as Markdown, also from your Mobalytics page. Reads the open page only on click.",
+  "version": "0.5.2",
+  "description": "Compare PoE2 characters on poe.ninja; copy characters and guides as Markdown from poe.ninja or Mobalytics. Reads the page on click.",
   "icons": {
     "16": "assets/icon-16.png",
     "32": "assets/icon-32.png",
@@ -55,7 +55,7 @@
     },
     {
       "matches": [
-        "https://mobalytics.gg/poe-2/profile/*"
+        "https://mobalytics.gg/poe-2/*"
       ],
       "js": [
         "tree-0_5.js",
