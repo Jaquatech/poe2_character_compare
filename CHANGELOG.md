@@ -3,6 +3,7 @@
 ## 0.5.4
 - Fix: item names that poe.ninja sends HTML-escaped (`Investigator&#39;s Silver Charm`) are now decoded in the copied Markdown.
 - Fix: on Mobalytics, **Copy as Markdown** could seem to do nothing. Reading the item tooltips takes a few seconds, and Firefox may then refuse the clipboard write because the click no longer counts as a user action. The panel now always says what it is doing ("Working…", then the result or the error), and shows the Markdown in a box with **Copy** (copies inside your click, so the browser allows it) and **Download .md** buttons. Errors are also logged to the page console.
+
 ## 0.5.3
 - Renamed to **PoE2 Character Compare** (was "poe.ninja Build Compare"), since it now covers poe.ninja and Mobalytics. Same add-on ID, same features. The panel titles and copied credit lines use the new name.
 
