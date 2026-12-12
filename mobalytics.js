@@ -23,19 +23,54 @@ var PoeMoba = (function () {
     return { account: decodeURIComponent(m[1]), name: decodeURIComponent(m[2]) };
   }
 
-  // The page's inline <script> text -> state object, or null.
+  // The page's inline <script> text -> state object, or null. The assignment may follow
+  // whitespace or other statements in the same script.
   function parseStateText(text) {
-    if (typeof text !== "string" || text.indexOf(STATE_PREFIX) !== 0) return null;
-    let t = text.slice(STATE_PREFIX.length).trim();
-    if (t.endsWith(";")) t = t.slice(0, -1);
-    try { return JSON.parse(t); } catch (e) { return null; }
+    if (typeof text !== "string") return null;
+    const i = text.indexOf(STATE_PREFIX);
+    if (i < 0 || text.slice(0, i).trim().length && !/[;\n]\s*$/.test(text.slice(0, i))) return null;
+    const t = text.slice(i + STATE_PREFIX.length).trim();
+    const tries = [t.endsWith(";") ? t.slice(0, -1) : t];
+    const end = t.indexOf(";window.");
+    if (end > 0) tries.push(t.slice(0, end));
+    for (const x of tries) { try { return JSON.parse(x); } catch (e) { /* next */ } }
+    return null;
+  }
+
+  // Every dehydrated query ({ queryKey: [...], state: { data } }) anywhere in the state.
+  // The usual place is poe2State.apollo.graphqlV2.queries, but the layout differs between
+  // visits (Firefox users saw none there), so the whole state is searched.
+  function allQueries(state) {
+    const out = [];
+    const seen = new Set();
+    const walk = (o, depth) => {
+      if (!o || typeof o !== "object" || depth > 12 || seen.has(o)) return;
+      seen.add(o);
+      if (Array.isArray(o.queryKey) && o.state) { out.push(o); return; }
+      if (Array.isArray(o)) o.forEach((x) => walk(x, depth + 1));
+      else Object.keys(o).forEach((k) => walk(o[k], depth + 1));
+    };
+    walk(state, 0);
+    return out;
+  }
+
+  // Deep search for the first object that passes test (depth-limited).
+  function findDeep(o, test, depth, seen) {
+    seen = seen || new Set();
+    if (!o || typeof o !== "object" || (depth || 0) > 14 || seen.has(o)) return null;
+    seen.add(o);
+    if (test(o)) return o;
+    for (const k of Object.keys(o)) {
+      const r = findDeep(o[k], test, (depth || 0) + 1, seen);
+      if (r) return r;
+    }
+    return null;
   }
 
   // Finds the character query for this account + name in the embedded state.
   // Returns { character, history } or null (for example after in-page navigation).
   function findCharacter(state, want) {
-    const queries = (((state || {}).poe2State || {}).apollo || {}).graphqlV2;
-    const list = (queries && queries.queries) || [];
+    const list = allQueries(state);
     for (const q of list) {
       const key = q && q.queryKey;
       if (!Array.isArray(key) || key[0] !== "poe-2-live-build-character") continue;
@@ -255,19 +290,31 @@ var PoeMoba = (function () {
     return null;
   }
 
+  // The guide document for this page's slug. Looks in the query keyed by the slug first,
+  // then in any query whose document has that slug.
   function findDocument(state, want) {
-    const list = ((((state || {}).poe2State || {}).apollo || {}).graphqlV2 || {}).queries || [];
-    for (const q of list) {
-      const key = q && q.queryKey;
-      if (!Array.isArray(key) || !key.some((k) => String(k) === want.slug)) continue;
-      const data = q.state && q.state.data;
+    const list = allQueries(state);
+    const docOf = (q) => {
+      const data = q && q.state && q.state.data;
       for (const d of Array.isArray(data) ? data : [data]) {
         const docs = d && d.game && d.game.documents;
         const doc = docs && ((docs.userGeneratedDocumentBySlug || {}).data || (docs.staticDocumentBySlug || {}).data);
         if (doc && Array.isArray(doc.content)) return doc;
       }
+      return null;
+    };
+    for (const q of list) {
+      const key = q && q.queryKey;
+      if (!Array.isArray(key) || !key.some((k) => String(k) === want.slug)) continue;
+      const doc = docOf(q);
+      if (doc) return doc;
     }
-    return null;
+    for (const q of list) {
+      const doc = docOf(q);
+      if (doc && String(doc.slugifiedName || "").toLowerCase() === String(want.slug).toLowerCase()) return doc;
+    }
+    const slug = String(want.slug).toLowerCase();
+    return findDeep(state, (o) => Array.isArray(o.content) && String(o.slugifiedName || "").toLowerCase() === slug);
   }
 
   const SITE = "https://mobalytics.gg";
@@ -444,7 +491,7 @@ var PoeMoba = (function () {
   }
 
   return { pageCharacter, parseStateText, findCharacter, titleFromSlug, equipmentList, tradeValues, fillRolls, countFits, toItem, toCharacter,
-    pageDocument, findDocument, lexicalToMd, documentMarkdown };
+    pageDocument, findDocument, lexicalToMd, documentMarkdown, allQueries };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
@@ -456,9 +503,39 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
   const VERSION = "v" + ((api && api.runtime && api.runtime.getManifest && api.runtime.getManifest().version) || "");
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // The page's embedded state. First from its inline script; if that is gone (the page may
+  // drop it after start-up), from the page's own window.__PRELOADED_STATE__ (Firefox gives
+  // content scripts read access to it through wrappedJSObject). lastSource says which worked.
+  let lastSource = "none";
   function readState() {
-    const s = Array.from(document.scripts).find((x) => (x.textContent || "").indexOf("window.__PRELOADED_STATE__=") === 0);
-    return s ? PoeMoba.parseStateText(s.textContent) : null;
+    let first = null;
+    for (const x of Array.from(document.scripts)) {
+      const t = x.textContent || "";
+      if (t.indexOf("__PRELOADED_STATE__=") < 0) continue;
+      const st = PoeMoba.parseStateText(t);
+      if (!st) continue;
+      if (PoeMoba.allQueries(st).length) { lastSource = "script"; return st; }
+      first = first || st;
+    }
+    try {
+      const w = window.wrappedJSObject;
+      const v = w && w.__PRELOADED_STATE__;
+      if (v) {
+        const st = JSON.parse(w.JSON.stringify(v));
+        if (PoeMoba.allQueries(st).length || !first) { lastSource = "window"; return st; }
+      }
+    } catch (e) {
+      console.warn("[PoE2 Character Compare] reading window.__PRELOADED_STATE__ failed:", e);
+    }
+    lastSource = first ? "script" : "none";
+    return first;
+  }
+
+  function stateInfo(state) {
+    const q = PoeMoba.allQueries(state);
+    const keys = state && typeof state === "object" ? Object.keys(state).join(",") : "-";
+    const p2 = state && state.poe2State && typeof state.poe2State === "object" ? Object.keys(state.poe2State).join(",") : "-";
+    return "page data: " + lastSource + ", " + q.length + " queries; keys " + keys + "; poe2State " + p2;
   }
 
   function hover(el, on) {
@@ -548,25 +625,37 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
     return tips;
   }
 
+  // Clipboard write. Firefox may refuse it after the long tooltip read (the click no longer
+  // counts as a user action), so the caller also shows the result box with its own Copy button.
   async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
     } catch (e) {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      return ok;
+      console.warn("[PoE2 Character Compare] clipboard.writeText failed:", e);
+      return copyBySelection(text);
     }
+  }
+
+  function copyBySelection(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
   }
 
   // ---------- panel ----------
   let panel = null;
   let msgTimer = null;
   let busy = false;
+  let lastMd = "";
+  let lastName = "";
 
   function flash(text, keep) {
     if (!panel) return;
@@ -587,33 +676,156 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
     panel.querySelector('button[data-act="copy"]').disabled = !(want || doc) || busy;
   }
 
-  async function copyDocument(want) {
-    const doc = PoeMoba.findDocument(readState(), want);
-    if (!doc) return flash("This page's guide data is not loaded. Reload the page (F5) and click again.");
+  // Shows the Markdown in the panel with Copy and Download buttons, so it can always be taken
+  // by hand even when the browser refused the automatic clipboard write.
+  function showResult(md, name) {
+    lastMd = md;
+    lastName = name;
+    const box = panel.querySelector(".poe-md-result");
+    box.querySelector("textarea").value = md;
+    box.style.display = "flex";
+  }
+
+  function downloadMd() {
+    if (!lastMd) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lastMd], { type: "text/markdown" }));
+    a.download = (lastName || "mobalytics").replace(/[^\w.-]+/g, "_") + ".md";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
+  // Runs inside the click, so the browser treats it as the user's own copy.
+  function copyAgain() {
+    if (!lastMd) return;
+    const ta = panel.querySelector(".poe-md-result textarea");
+    ta.focus();
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    if (ok) return flash("Markdown copied");
+    navigator.clipboard.writeText(lastMd).then(
+      () => flash("Markdown copied"),
+      () => flash("The browser blocked the clipboard. The text is selected: press Ctrl+C, or use Download .md.", true));
+  }
+
+  // Fallback when the page data has no guide (Firefox gets pages whose embedded data is
+  // empty; the guide is loaded later): turn the guide as shown on screen into Markdown.
+  // Only what is rendered is copied, so for build guides just the build variant on screen.
+  const SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, SVG: 1, svg: 1, IFRAME: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, NAV: 1, VIDEO: 1, CANVAS: 1 };
+  const BLOCK_TAGS = { DIV: 1, P: 1, SECTION: 1, ARTICLE: 1, HEADER: 1, FOOTER: 1, UL: 1, OL: 1, TABLE: 1, TBODY: 1, THEAD: 1, BLOCKQUOTE: 1, FIGURE: 1, BR: 1, HR: 1, DL: 1, DT: 1, DD: 1 };
+  function domMarkdown(root) {
+    const out = [];
+    let buf = "";
+    const flush = () => { const t = buf.replace(/\s+/g, " ").trim(); if (t && t !== "-") out.push(t); buf = ""; };
+    const walk = (n) => {
+      if (n.nodeType === 3) { buf += n.textContent; return; }
+      if (n.nodeType !== 1) return;
+      const el = n;
+      if (SKIP_TAGS[el.tagName] || el.id === "poe-md-panel" || el.hidden || el.getAttribute("aria-hidden") === "true") return;
+      const h = /^H([1-6])$/.exec(el.tagName);
+      if (h) {
+        flush();
+        const t = el.textContent.replace(/\s+/g, " ").trim();
+        if (t) out.push("", "#".repeat(Math.min(+h[1] + 1, 4)) + " " + t, "");
+        return;
+      }
+      if (el.tagName === "LI") { flush(); buf = "- "; el.childNodes.forEach(walk); flush(); return; }
+      if (el.tagName === "TR") {
+        flush();
+        const cells = Array.from(el.children).map((c) => c.textContent.replace(/\s+/g, " ").trim()).filter(Boolean);
+        if (cells.length) out.push("| " + cells.join(" | ") + " |");
+        return;
+      }
+      if (el.tagName === "A") {
+        const href = el.getAttribute("href") || "";
+        const t = el.textContent.replace(/\s+/g, " ").trim();
+        if (t && /^https?:\/\//.test(href) && !/mobalytics\.gg/.test(href)) { buf += " [" + t + "](" + href + ") "; return; }
+      }
+      const block = BLOCK_TAGS[el.tagName];
+      if (block) flush();
+      el.childNodes.forEach(walk);
+      if (block) flush();
+    };
+    walk(root);
+    flush();
+    // Drop immediate repeats (labels shown twice for layout).
+    const lines = out.filter((l, i) => !(l && l === out[i - 1]));
+    return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  function documentFromScreen(want) {
+    const main = document.querySelector("main");
+    if (!main) return null;
+    const h1 = main.querySelector("h1");
+    const title = h1 ? h1.textContent.replace(/\s+/g, " ").replace(/^PoE 2\s*/, "").trim() : want.slug;
+    const a = main.querySelector('a[href*="/poe-2/profile/"]');
+    const author = a ? a.textContent.replace(/\s+/g, " ").trim() : "unknown author";
+    const body = domMarkdown(main);
+    if (body.length < 200) return null;
     const pageUrl = location.origin + location.pathname;
-    const ok = await copyText(PoeMoba.documentMarkdown(doc, pageUrl, new Date().toISOString(), want.kind));
-    flash(ok ? "Markdown copied, with the author's credit and source link" : "Copy failed");
+    const isBuild = want.kind === "build";
+    const L = [
+      "# " + title, "",
+      "> Credit: this " + (isBuild ? "build guide" : "guide") + " is the work of **" + author + "**, published on Mobalytics. All rights stay with the author. Copied by hand for personal reference; read and support the original: " + pageUrl, "",
+      "- Source: " + pageUrl,
+      "- Author: " + author,
+      "- Copied: " + new Date().toISOString().slice(0, 10) + " with the PoE2 Character Compare extension, from the page as shown" + (isBuild ? " (only the build variant that was open)" : ""),
+      "", body, "",
+      "---", "Source: " + pageUrl + " — by " + author + " (Mobalytics). Personal reference copy; Mobalytics' terms allow personal, non-commercial use only."
+    ];
+    return L.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  }
+
+  async function copyDocument(want) {
+    const state = readState();
+    const doc = PoeMoba.findDocument(state, want);
+    const pageUrl = location.origin + location.pathname;
+    let md = null, fromScreen = false;
+    if (doc) md = PoeMoba.documentMarkdown(doc, pageUrl, new Date().toISOString(), want.kind);
+    else {
+      console.warn("[PoE2 Character Compare] no guide document in page data, copying the page as shown", want, stateInfo(state));
+      md = documentFromScreen(want);
+      fromScreen = true;
+    }
+    if (!md) return flash("This page's guide was not found (" + stateInfo(state) + "). Scroll the guide into view, then click again; if it stays, send this message.", true);
+    showResult(md, want.slug);
+    const ok = await copyText(md);
+    const how = fromScreen ? " (from the page as shown" + (want.kind === "build" ? ": only the open build variant" : "") + ")" : "";
+    flash(ok ? "Markdown copied, with the author's credit and source link" + how : "Automatic copy was blocked: click Copy below, or Download .md." + how, !ok || fromScreen);
+  }
+
+  async function copyCharacter(want) {
+    const state = readState();
+    const found = PoeMoba.findCharacter(state, want);
+    if (!found) return flash("This character's data was not found (" + stateInfo(state) + "). Reload the page (F5) and click again; if it stays, send this message.", true);
+    flash("Reading item tooltips…", true);
+    const tips = await readTooltips(found);
+    const c = PoeMoba.toCharacter(found, want, tips, location.href);
+    const md = PoeCore.characterMarkdown(c);
+    showResult(md, want.name);
+    const ok = await copyText(md);
+    const missing = PoeMoba.equipmentList(found.character.build.equipment).filter((e) => !tips[e.key]).length;
+    const note = missing ? " (" + missing + " items without mod text: show weapon set 2 and copy again)" : "";
+    flash(ok ? "Markdown copied" + note : "Automatic copy was blocked: click Copy below, or Download .md." + note, !ok || !!missing);
   }
 
   async function copy() {
     if (busy) return;
     const docWant = PoeMoba.pageDocument(location.pathname);
-    if (docWant) return copyDocument(docWant);
-    const want = PoeMoba.pageCharacter(location.pathname);
-    if (!want) return;
-    const found = PoeMoba.findCharacter(readState(), want);
-    if (!found) return flash("This character's data is not on the page. Reload the page (F5) and click again.");
+    const want = docWant ? null : PoeMoba.pageCharacter(location.pathname);
+    if (!docWant && !want) return flash("Open a character, build guide or guide page first.", true);
     busy = true;
     refresh();
-    flash("Reading item tooltips…", true);
+    flash("Working…", true);
     try {
-      const tips = await readTooltips(found);
-      const c = PoeMoba.toCharacter(found, want, tips, location.href);
-      const ok = await copyText(PoeCore.characterMarkdown(c));
-      const missing = PoeMoba.equipmentList(found.character.build.equipment).filter((e) => !tips[e.key]).length;
-      flash(ok ? "Markdown copied" + (missing ? " (" + missing + " items without mod text: show weapon set 2 and copy again)" : "") : "Copy failed");
+      if (docWant) await copyDocument(docWant);
+      else await copyCharacter(want);
     } catch (err) {
-      flash("Copy failed: " + String(err));
+      console.error("[PoE2 Character Compare] Mobalytics copy failed:", err);
+      flash("Copy failed: " + String((err && err.message) || err), true);
     } finally {
       busy = false;
       refresh();
@@ -644,6 +856,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
       el("div", "poe-md-char"),
       btn("copy", "Copy as Markdown", "", "Reads this page only, when you click, and copies the character for the builder's import"),
       el("div", "poe-md-msg"),
+      (() => {
+        const box = el("div", "poe-md-result");
+        const ta = el("textarea");
+        ta.readOnly = true;
+        ta.rows = 6;
+        const row = el("div", "poe-md-row");
+        row.append(btn("again", "Copy", "poe-md-secondary", "Copy the Markdown shown above"), btn("download", "Download .md", "poe-md-secondary"));
+        box.append(ta, row);
+        return box;
+      })(),
       el("div", "poe-md-status", "Manual personal use only. Reads this page when you click; sends nothing.")
     );
     panel.append(head, body);
@@ -653,6 +875,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
       const a = b.getAttribute("data-act");
       if (a === "toggle") { panel.classList.toggle("poe-md-collapsed"); return; }
       if (a === "copy") copy();
+      if (a === "again") copyAgain();
+      if (a === "download") downloadMd();
     });
     document.body.appendChild(panel);
     refresh();

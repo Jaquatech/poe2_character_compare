@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.7
+- Fix: in Firefox, Mobalytics guide and build pages arrive with empty embedded data (the guide is loaded afterwards), so nothing could be copied. When the page data has no guide, the extension now copies the guide **as shown on the page**: headings, text, lists, tables and outside links, with the same credit block and source line. For build guides only the build variant that is open is copied (switch variants and copy again for the others).
+
+## 0.5.6
+- Fix: Firefox found the Mobalytics page data but no queries in the expected place ("page data: script, 0 queries"). The character, guide and build data are now looked up anywhere in the page data instead of at one fixed path, and a state with queries is preferred over one without. The not-found message also lists the data's top-level keys.
+
+## 0.5.5
+- Fix: on Mobalytics guide and build pages Firefox could report "guide data is not loaded" after a reload. The page data is now also read from the page's own `window.__PRELOADED_STATE__` when the inline script is not usable, the guide is also found by its slug in any loaded query, and the message says what the extension saw (data source and number of queries) so a remaining failure can be traced.
+
+## 0.5.4
+- Fix: item names that poe.ninja sends HTML-escaped (`Investigator&#39;s Silver Charm`) are now decoded in the copied Markdown.
+- Fix: on Mobalytics, **Copy as Markdown** could seem to do nothing. Reading the item tooltips takes a few seconds, and Firefox may then refuse the clipboard write because the click no longer counts as a user action. The panel now always says what it is doing ("Working…", then the result or the error), and shows the Markdown in a box with **Copy** (copies inside your click, so the browser allows it) and **Download .md** buttons. Errors are also logged to the page console.
+
 ## 0.5.3
 - Renamed to **PoE2 Character Compare** (was "poe.ninja Build Compare"), since it now covers poe.ninja and Mobalytics. Same add-on ID, same features. The panel titles and copied credit lines use the new name.
 
