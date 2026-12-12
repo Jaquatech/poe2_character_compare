@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.3
+- Renamed to **PoE2 Character Compare** (was "poe.ninja Build Compare"), since it now covers poe.ninja and Mobalytics. Same add-on ID, same features. The panel titles and copied credit lines use the new name.
+
 ## 0.5.2 (2026-12-12)
 - New: **Copy as Markdown** on Mobalytics build guide pages (`/poe-2/builds/<slug>`, also creator builds under a profile) and text guide pages (`/poe-2/guides/<slug>`). The Markdown starts with a credit block: author, their links, page title, source URL, the author's last update and the date copied, and ends with the source line again. Build variants (leveling stages such as "Lvl 1-23") become `## ` sections with skill gems and supports, gear and key passives as list lines, followed by the author's notes. Text guides keep the author's sections as `## ` headings.
 - Same rules as before: only when you click, only the open page, nothing sent or stored. Manual personal reference use only.

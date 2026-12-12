@@ -3,7 +3,7 @@
 (() => {
   const api = globalThis.browser || globalThis.chrome;
   const captured = new Map(); // url -> latest entry
-  const VERSION = "v0.5.2";
+  const VERSION = "v0.5.3";
   let treeIndex = null;
 
   window.addEventListener("message", (ev) => {
@@ -82,7 +82,7 @@
       delete copy.parsed;
       return Object.assign(copy, e.parsed ? { body: e.parsed, bodyIsJson: true } : { bodyIsJson: false });
     });
-    const data = { tool: "poe.ninja Build Compare " + VERSION, page: location.href, dumpedAt: new Date().toISOString(), apiResponses: responses };
+    const data = { tool: "PoE2 Character Compare " + VERSION, page: location.href, dumpedAt: new Date().toISOString(), apiResponses: responses };
     const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -161,7 +161,7 @@
       return b;
     };
     const head = el("div", "poe-md-head");
-    head.append(el("span", "poe-md-title", "Build Compare " + VERSION), btn("toggle", "–", "poe-md-min", false, "Minimize"));
+    head.append(el("span", "poe-md-title", "Character Compare " + VERSION), btn("toggle", "–", "poe-md-min", false, "Minimize"));
     const body = el("div", "poe-md-body");
     body.append(
       el("div", "poe-md-char"),

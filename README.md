@@ -1,6 +1,6 @@
-# poe.ninja Build Compare (browser extension)
+# PoE2 Character Compare (browser extension)
 
-![poe.ninja Build Compare](assets/logo.png)
+![PoE2 Character Compare](assets/logo.png)
 
 Firefox extension (MV3, also loads in Chrome and Edge) that reads Path of Exile 2 character data from poe.ninja character pages, compares two characters side by side, and exports the result as Markdown. It is the first way the builder web app gets real character data while GGG OAuth is unavailable (see `docs/DESIGN.md`, section 5 and gap 1).
 
@@ -83,7 +83,7 @@ The 0.4.0 file is signed in the **unlisted** channel. A version's channel cannot
    npx web-ext sign --channel=listed --ignore-files "tools/**" "test/**" PROJECT.md CHANGELOG.md README.md "assets/*.svg" assets/logo.png
    ```
 
-   Or by hand: Developer Hub, My Add-ons, poe.ninja Build Compare, "Upload New Version", choose "On this site" (listed), upload the zip from `web-ext build`.
+   Or by hand: Developer Hub, My Add-ons, PoE2 Character Compare, "Upload New Version", choose "On this site" (listed), upload the zip from `web-ext build`.
 4. Fill in the listing: summary, description, category, a support contact, screenshots of the panel and the compare page, and a privacy note that says it stores two characters in `storage.local` and sends nothing anywhere (matches `data_collection_permissions: none`). Use [PRIVACY.md](PRIVACY.md) as the privacy policy text; it covers the Mobalytics page too.
 5. Source code: the shipped files are not minified, but `tree-0_5*.js` are generated. If a reviewer asks, upload this folder as source and point to `tools/gen_tree.py` and the PoB `tree.json` it reads.
 6. A listed version goes through review before it is public. Unlisted versions are signed automatically; listed ones can take days.
@@ -94,7 +94,7 @@ The 0.4.0 file is signed in the **unlisted** channel. A version's channel cannot
 - **poe.ninja.** The extension reads the pages' own API responses. Consider asking poe.ninja before a public listing; their API docs say the builds API is not for third parties.
 - **GGG disclaimer.** Add "This product isn't affiliated with or endorsed by Grinding Gear Games in any way." to the listing.
 - **Mobalytics.** Their terms forbid automated extraction. Before a public listing, decide whether to keep the Mobalytics copy (manual, own character only) or ship it only in your own unlisted build. Say in the listing that it reads the open page on click only.
-- **Name.** "poe.ninja" in the add-on name may read as an official poe.ninja product. A neutral name like "PoE2 Build Compare (for poe.ninja)" is safer.
+- **Name.** Renamed to "PoE2 Character Compare" in 0.5.3 because the extension now works on poe.ninja and Mobalytics. The add-on ID (`poe-ninja-compare@jaquatech.com`) is kept, since AMO does not allow it to change.
 
 ### Minimum version tradeoff
 
