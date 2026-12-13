@@ -22,7 +22,7 @@ Firefox extension (also works in Chrome/Edge) for comparing two Path of Exile 2 
 ## Design decisions
 - **No requests to poe.ninja.** poe.ninja's builds/profiles API is internal and not for third-party use (poe.ninja/docs/api). The extension only copies the responses the page itself already loaded (`hook.js` wraps fetch/XHR in the page). Do not add code that calls poe.ninja endpoints.
 - **Firefox data passing:** `hook.js` posts captured responses as a JSON *string*; `bridge.js` parses it. Firefox wraps page objects (Xray), so writing fields onto them silently fails — that was the v0.2 "Waiting for character data" bug.
-- **Passive node names/positions** come from Path of Building Community PoE2 `tree.json`, bundled as `tree-0_5.js` (names, types, stats) and `tree-0_5-layout.js` (positions, edges). poe.ninja only gives node IDs. Names are resolved at render time, so saved characters don't need re-saving after tree updates.
+- **Passive node names/positions** come from Path of Building Community PoE2 `tree.json`, bundled as `tree-0_5.js` / `tree-1_0.js` (names, types, stats) and the matching `-layout.js` files (positions, edges; 1.0 comes from GGG's poe2-skilltree-export). poe.ninja only gives node IDs. Names are resolved at render time, so saved characters don't need re-saving after tree updates.
 - **Comparison rules:**
   - Gear mods matched by template (numbers → #): same mod with different roll is shown as "mine X, theirs Y".
   - Supports with tiers (Bidding II / III) count as the same support with a different tier.

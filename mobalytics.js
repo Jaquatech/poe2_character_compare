@@ -490,7 +490,27 @@ var PoeMoba = (function () {
     return L.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
   }
 
-  return { pageCharacter, parseStateText, findCharacter, titleFromSlug, equipmentList, tradeValues, fillRolls, countFits, toItem, toCharacter,
+  // Fallback when the page data has no character: the page as shown (body) plus the item
+  // tooltips read from it ([{ name, base, rune, implicit, explicit }]), with credit and source.
+  function screenCharacterMarkdown(o) {
+    const L = [
+      "# " + o.name, "",
+      "> Credit: this character belongs to **" + o.account + "**, published on Mobalytics. Copied by hand for personal reference: " + o.url, "",
+      "- Source: " + o.url,
+      "- Copied: " + String(o.date).slice(0, 10) + " with the PoE2 Character Compare extension, from the page as shown", "",
+      o.body
+    ];
+    if (o.items.length) L.push("", "## Items (from the page's tooltips)");
+    o.items.forEach((it) => {
+      L.push("- **" + it.name + "**" + (it.base && it.base !== it.name ? ", " + it.base : ""));
+      ["rune", "implicit", "explicit"].forEach((k) => (it[k] || []).forEach((l) =>
+        L.push("  - " + (k === "explicit" ? "" : "[" + k + "] ") + l.text + (l.tier ? " (" + l.tier + ")" : ""))));
+    });
+    L.push("", "---", "Source: " + o.url + " — " + o.account + " (Mobalytics). Personal reference copy; Mobalytics' terms allow personal, non-commercial use only.");
+    return L.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  }
+
+  return { screenCharacterMarkdown, pageCharacter, parseStateText, findCharacter, titleFromSlug, equipmentList, tradeValues, fillRolls, countFits, toItem, toCharacter,
     pageDocument, findDocument, lexicalToMd, documentMarkdown, allQueries };
 })();
 
@@ -623,6 +643,46 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
       });
     }
     return tips;
+  }
+
+  // Without page data the item names are unknown, so every picture is hovered once and
+  // whatever item tooltip appears for it is read.
+  async function screenItems(main) {
+    const imgs = Array.from(main.querySelectorAll("img")).filter((i) => i.offsetWidth >= 20 && !i.closest("a[href]")).slice(0, 60);
+    const items = [];
+    const seen = {};
+    for (let n = 0; n < imgs.length; n++) {
+      flash("Reading item tooltips… " + (n + 1) + "/" + imgs.length, true);
+      const img = imgs[n];
+      const before = new Set(document.querySelectorAll("p"));
+      hover(img, true);
+      let tip = null, name = "";
+      for (let i = 0; i < 4 && !tip; i++) {
+        await sleep(90);
+        for (const p of Array.from(document.querySelectorAll("p")).filter((x) => !before.has(x))) {
+          name = p.textContent.trim();
+          const root = name && findTooltip(name, img);
+          if (root) { tip = readTooltip(root); if (tip) break; }
+        }
+      }
+      hover(img, false);
+      await sleep(40);
+      if (!tip) continue;
+      const key = JSON.stringify([name, tip]);
+      if (!seen[key]) items.push(Object.assign({ name: name }, tip));
+      seen[key] = true;
+    }
+    return items;
+  }
+
+  async function characterFromScreen(want) {
+    const main = document.querySelector("main");
+    if (!main) return null;
+    const body = domMarkdown(main);
+    const items = await screenItems(main);
+    if (body.length < 200 && !items.length) return null;
+    return PoeMoba.screenCharacterMarkdown({ name: want.name, account: want.account, url: location.origin + location.pathname,
+      date: new Date().toISOString(), body: body, items: items });
   }
 
   // Clipboard write. Firefox may refuse it after the long tooltip read (the click no longer
@@ -800,7 +860,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = PoeMoba;
   async function copyCharacter(want) {
     const state = readState();
     const found = PoeMoba.findCharacter(state, want);
-    if (!found) return flash("This character's data was not found (" + stateInfo(state) + "). Reload the page (F5) and click again; if it stays, send this message.", true);
+    if (!found) {
+      console.warn("[PoE2 Character Compare] no character in page data, copying the page as shown", want, stateInfo(state));
+      const shown = await characterFromScreen(want);
+      if (!shown) return flash("This character's data was not found (" + stateInfo(state) + "). Reload the page (F5) and click again; if it stays, send this message.", true);
+      showResult(shown, want.name);
+      const copied = await copyText(shown);
+      return flash((copied ? "Markdown copied" : "Automatic copy was blocked: click Copy below, or Download .md.") + " (from the page as shown: only what is visible, so switch tabs and copy again for the rest)", true);
+    }
     flash("Reading item tooltips…", true);
     const tips = await readTooltips(found);
     const c = PoeMoba.toCharacter(found, want, tips, location.href);

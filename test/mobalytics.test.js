@@ -8,7 +8,7 @@ const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
 const ctx = vm.createContext({ console });
-for (const f of ["tree-0_5.js", "core.js"]) vm.runInContext(fs.readFileSync(path.join(root, f), "utf8"), ctx, { filename: f });
+for (const f of ["tree-0_5.js", "tree-1_0.js", "core.js"]) vm.runInContext(fs.readFileSync(path.join(root, f), "utf8"), ctx, { filename: f });
 const PoeMoba = require(path.join(root, "mobalytics.js"));
 ctx.PoeMoba = PoeMoba;
 const PoeCore = vm.runInContext("PoeCore", ctx);
@@ -112,9 +112,18 @@ test("markdown matches the poe.ninja export format", () => {
   assert.ok(md.includes("  - [rune] 14% increased Armour, Evasion and Energy Shield"));
   assert.ok(md.includes("Mod ids (text not shown on the page): IncreasedLife5, Dexterity6, LightningResist2"));
   assert.ok(md.includes("| Passives (points/asc) | 4 / 2 |"));
-  assert.ok(md.includes("## Passives (tree 0.5"));
+  assert.ok(md.includes("## Passives (tree 1.0"));
   fs.mkdirSync(path.join(__dirname, "out"), { recursive: true });
   fs.writeFileSync(path.join(__dirname, "out", "mobalytics.md"), md);
+});
+
+test("on-screen character copy keeps credit and source", () => {
+  const url = "https://mobalytics.gg/poe-2/profile/tester/characters/TestChar";
+  const md = PoeMoba.screenCharacterMarkdown({ name: "TestChar", account: "tester", url: url, date: "2026-12-13T10:00:00Z", body: "Level 84",
+    items: [{ name: "Blood Price", base: "Helmets", implicit: [], rune: [{ text: "r" }], explicit: [{ text: "+1 to Dexterity", tier: "S1" }] }] });
+  assert.match(md, /^# TestChar\n\n> Credit: this character belongs to \*\*tester\*\*/);
+  assert.ok(md.includes("- **Blood Price**, Helmets\n  - [rune] r\n  - +1 to Dexterity (S1)"));
+  assert.match(md, new RegExp("Source: " + url + " — tester \\(Mobalytics\\)"));
 });
 
 // ---------- build guides and guides ----------

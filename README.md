@@ -23,7 +23,7 @@ How it works (`mobalytics.js`):
 - Nothing runs until you click the button on a page you opened yourself. There is no background work, no crawling, no bulk or scheduled access, and no request to Mobalytics or anywhere else.
 - On click it reads this page only: the character data the page embedded when it loaded (`window.__PRELOADED_STATE__` script) and the item tooltips the page draws when each item is hovered. Item rolls come from the trade search values the page already holds; a mod keeps its range when the roll cannot be matched for sure.
 - Items the page does not show (for example weapon set 2 until you open that tab) are listed with Mobalytics' mod ids instead of mod text.
-- Not available from Mobalytics: defensive stats, DPS, gem levels and the passive tree version. Those rows stay "-". Passive names come from the bundled tree data, so nodes new in 1.0 show as unknown ids.
+- Not available from Mobalytics: defensive stats, DPS, gem levels and the passive tree version. Those rows stay "-". Passive names come from the bundled tree data; they are read from the 1.0 tree. If the page data has no character, the page is copied as shown, with its item tooltips.
 - After moving to another character inside Mobalytics, reload the page (F5) before copying: the embedded data is only for the character the page first loaded.
 
 ### Build guides and guides (0.5.2)
