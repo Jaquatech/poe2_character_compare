@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.8
+- Passive tree 1.0.0 added (from GGG's poe2-skilltree-export), so passives new in 1.0 are named instead of listed as unknown ids. Characters that say they use the 0.5 tree still use it; Mobalytics characters (no version given) use 1.0.
+- Fix: on a Mobalytics character page whose embedded data has no character, the extension now copies the page **as shown**, with the item tooltips, a credit block and the source link, instead of only reporting that the data was not found.
+
 ## 0.5.7
 - Fix: in Firefox, Mobalytics guide and build pages arrive with empty embedded data (the guide is loaded afterwards), so nothing could be copied. When the page data has no guide, the extension now copies the guide **as shown on the page**: headings, text, lists, tables and outside links, with the same credit block and source line. For build guides only the build variant that is open is copied (switch variants and copy again for the others).
 
